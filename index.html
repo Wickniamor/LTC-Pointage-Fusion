@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#063881"><title>LTC · Pointage Fusion</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="mast">
+  <div class="brand"><span class="stamp" aria-hidden="true">LTC</span><div><h1>Pointage Fusion</h1><span>Le Timbre Classique</span></div></div>
+  <div class="mastActions">
+    <button id="importBtn" class="inverse"><i aria-hidden="true">↓</i> Importer un fichier</button>
+    <input id="file" type="file" accept=".xlsx,.xls,.csv" hidden>
+    <details class="actionMenu"><summary><i aria-hidden="true">↑</i> Exporter</summary><div>
+      <button id="exportScans" data-needs-data>Lots pointés de la consignation</button><button id="report" data-needs-data>Bilan de la consignation</button><button id="global" data-needs-data>Bilan global</button><button id="backup" data-needs-data>Sauvegarde JSON</button>
+    </div></details>
+    <details class="actionMenu"><summary>Options</summary><div><button id="rules" data-needs-data>Règles de présence</button><button id="issues" data-needs-data>Contrôle du fichier</button><button id="restore">Restaurer une sauvegarde</button><button id="reset" data-needs-data>Réinitialiser la consignation</button><a href="PROMPT.md" target="_blank" rel="noopener">Ouvrir le prompt de création</a></div></details>
+    <input type="file" id="backupFile" accept=".json" hidden>
+  </div>
+</header>
+<div id="workspace">
+<nav id="workNav" aria-label="Espaces de travail"><div class="tabs">
+  <button id="singleMode" class="primary">Pointage</button><button id="mixedMode" data-needs-data>Tri automatique</button><button id="priceMode" data-needs-data>Prix</button><button id="salesMode" data-needs-data>Ventes</button>
+</div><span class="saveState" id="save">Sur cet appareil</span></nav>
+<p id="message" role="status"></p>
+<section class="card cockpit" aria-label="Contrôle par consignation">
+  <div class="context"><div><span class="fileLabel" id="source">Aucun fichier ouvert</span><div class="titleRow"><h2 id="current">Pointage des lots</h2><span class="pill" id="state">Prêt à importer</span></div></div>
+  <div class="row"><label for="cons" class="sr">Consignation à ouvrir</label><input id="cons" list="choices" autocomplete="off" placeholder="N° de consignation" data-needs-data><datalist id="choices"></datalist><button id="choose" data-needs-data>Ouvrir</button><button data-field-tools="operator" data-needs-data>Opérateur</button></div></div>
+  <div class="readout"><section class="panel reader"><div class="readerTitle"><span class="scanIcon" aria-hidden="true"></span><h2>Saisie manuelle / douchette</h2></div>
+    <div id="scanBox"><form id="scanner" class="scanForm"><label for="scan" class="sr">Numéro du lot</label><input id="scan" autocomplete="off" placeholder="Scanner ou saisir un n° de lot" data-needs-data><button class="primary" data-needs-data>Pointer</button></form></div>
+    <div class="scanActions"><button id="start" class="primary" data-needs-data hidden>Démarrer le pointage</button><label class="inline"><input type="checkbox" id="sound" data-needs-data>Signal sonore</label><button id="closeSession" class="textAction" data-needs-data>Clôturer</button></div>
+  </section><section class="panel last"><div class="readerTitle"><span class="pulse" aria-hidden="true"></span><h2>Dernier pointage</h2></div><div id="feedback" role="status"></div><button id="undo" class="textAction" data-needs-data>↶ Annuler le dernier pointage</button></section></div>
+  <section class="panel measure"><h2 class="sr">Suivi de la consignation</h2><div id="stats" class="stats"><div class="stat"><small>Lots associés</small><b>0</b></div><div class="stat"><small>Attendus</small><b>0</b></div><div class="stat"><small>Conformes</small><b>0</b></div><div class="stat"><small>Restants</small><b>0</b></div><div class="stat"><small>Anomalies</small><b>0</b></div><div class="stat"><small>Doublons</small><b>0</b></div></div><div class="progressLine"><span>Avancement</span><progress id="progress" value="0" max="100"></progress><small id="progressText">0 %</small></div></section>
+  <section class="panel formats" id="formatBox" hidden><div class="readerTitle"><h2>Pointage par format</h2><label for="formatPicker" class="sr">Choisir un format</label><select id="formatPicker"></select></div><div id="formatTiles" aria-label="Séances par format"></div><span id="formatCounts" class="sr"></span></section>
+  <div class="workbench" id="desk"><div class="leftColumn">
+    <section class="panel listing"><div class="sectionTitle"><h2>Registre des lots</h2><span id="page"></span></div>
+      <div id="empty"><div class="blankIcon" aria-hidden="true"></div><h3>Ouvrir un inventaire</h3><p>Importez le fichier des lots de vos consignations pour commencer le pointage.</p><div class="row"><button id="firstImport" class="primary">Importer un fichier</button><button id="demo">Essayer un exemple</button></div></div>
+      <div class="requires"><div class="filters"><label>Afficher<select id="filter"></select></label><label>Rechercher<input id="search" placeholder="Lot, reçu, vente…"></label><label>Tri<select id="sort"><option value="id">Numéro de lot</option><option value="time">Dernier pointage</option><option value="receipt">Reçu</option><option value="status">Statut</option></select></label></div>
+      <div id="manualBar" class="row" hidden><button id="manualAll">Tout sélectionner</button><button id="manualClear">Désélectionner</button><button class="primary" id="manualSubmit">Pointer la sélection</button><small id="manualCount"></small></div><div id="grid" class="scroll"></div><div class="pages"><button id="prev">Précédent</button><button id="next">Suivant</button></div></div>
+    </section>
+    <section id="review" class="panel requires" aria-label="Bilan du pointage"></section>
+  </div><aside>
+    <section class="panel sidePanel"><h2>Prochains lots attendus</h2><div id="upcoming" class="lotLinks">Aucun inventaire ouvert.</div></section>
+    <section class="panel sidePanel"><h2>Scans récents</h2><div id="recent" class="lotLinks">Aucun pointage enregistré.</div></section>
+    <section class="panel sidePanel tools"><h2>Suivi des écarts</h2><button data-field-tools="queue" data-needs-data>Traiter les anomalies <span>→</span></button><button data-field-tools="labels" data-needs-data>Étiquettes à remplacer <span>→</span></button></section>
+  </aside></div>
+</section>
+<section id="salesPanel" class="card module panel" hidden><h2>Ventes de destination</h2><p>Gérez les ventes proposées à l’export. La vente d’origine de chaque lot reste consultable.</p><form id="salesForm" class="row"><label>Numéro ou nom de vente<input id="saleName" required></label><button class="primary">Ajouter une vente</button></form><div id="salesList"></div><hr><h2>Affecter les lots à une vente</h2><div class="row"><label>Consignation<select id="saleCons"></select></label><label>Lots concernés<select id="saleScope"><option value="confirmed">Pointés et confirmés</option><option value="modified">Prix modifiés et validés</option></select></label><label>Vente à affecter<select id="saleTarget"></select></label><button id="applySale" class="primary">Appliquer aux lots</button><button id="fromSales">Exporter ces lots</button></div><p id="saleFeedback" role="status"></p><div id="salePreview" class="scroll"></div></section><section id="mixed" hidden class="card module panel"><h2>Tri automatique des lots</h2><p>Scannez les lots dans l’ordre de la pile. Chaque lecture indique la consignation où ranger le lot et alimente son pointage si le contrôle est ouvert ou nouveau.</p><form id="mixForm" class="row"><input id="mixInput" aria-label="Lot à trier" autocomplete="off" placeholder="Numéro du lot" inputmode="numeric"><button class="primary">Trier le lot</button></form><div class="notice" id="mixFeedback" role="status">En attente d’un scan.</div><div class="row"><label>Afficher la destination<select id="mixFilter"></select></label><button id="exportAllScans">Exporter les lots pointés</button><button id="mixExport">Exporter le tri</button></div><p id="mixCount"></p><section id="mixReview"></section><div id="mixGrid" class="scroll"></div><button id="mixMore">Voir plus de lectures</button></section><section id="prices" class="card module panel" hidden><h2>Prix par consignation</h2><div id="priceBody"></div></section><form id="lookupForm" class="lookup panel"><label for="lookup">Fiche d’un lot</label><input id="lookup" autocomplete="off" placeholder="LOT140227 ou 140227" required data-needs-data><button data-needs-data>Rechercher</button></form>
+</div>
+<dialog id="modal"><div class="split dialogTitle"><h2 id="title"></h2><button id="dismiss">Fermer</button></div><div id="body"></div></dialog>
+<script src="vendor.js"></script><script src="app.js"></script><script src="layout.js"></script><script src="features.js"></script>
+</body></html>
