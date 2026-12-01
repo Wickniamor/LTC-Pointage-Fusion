@@ -14,7 +14,7 @@
     <details class="actionMenu"><summary><i aria-hidden="true">↑</i> Exporter</summary><div>
       <button id="exportScans" data-needs-data>Lots pointés de la consignation</button><button id="report" data-needs-data>Bilan de la consignation</button><button id="global" data-needs-data>Bilan global</button><button id="backup" data-needs-data>Sauvegarde JSON</button>
     </div></details>
-    <details class="actionMenu"><summary>Options</summary><div><button id="rules" data-needs-data>Règles de présence</button><button id="issues" data-needs-data>Contrôle du fichier</button><button id="restore">Restaurer une sauvegarde</button><button id="reset" data-needs-data>Réinitialiser la consignation</button><a href="PROMPT.md" target="_blank" rel="noopener">Ouvrir le prompt de création</a></div></details>
+    <details class="actionMenu"><summary>Options</summary><div><button id="rules" data-needs-data>Règles de présence</button><button id="issues" data-needs-data>Contrôle du fichier</button><button id="restore">Restaurer une sauvegarde</button><button id="reset" data-needs-data>Réinitialiser la consignation</button><button id="removeInventory" data-needs-data>Supprimer l’inventaire importé…</button><a href="PROMPT.md" target="_blank" rel="noopener">Ouvrir le prompt de création</a></div></details>
     <input type="file" id="backupFile" accept=".json" hidden>
   </div>
 </header>
@@ -49,4 +49,22 @@
 </div>
 <dialog id="modal"><div class="split dialogTitle"><h2 id="title"></h2><button id="dismiss">Fermer</button></div><div id="body"></div></dialog>
 <script src="vendor.js"></script><script src="app.js"></script><script src="layout.js"></script><script src="features.js"></script>
+<script>
+  document.getElementById('removeInventory').addEventListener('click', () => {
+    if (!d) return;
+    const message = 'Supprimer « ' + d.source + ' » de Pointage Fusion sur cet appareil ?\n\nLes lots, pointages, anomalies, prix et affectations de vente de cet inventaire seront effacés. Le fichier Excel d’origine est conservé.\n\nPour garder une copie du travail, annulez et choisissez Exporter → Sauvegarde JSON.';
+    if (!window.confirm(message)) return;
+    try {
+      localStorage.removeItem(KEY);
+    } catch {
+      window.alert('Suppression impossible. Vérifiez que le navigateur autorise le stockage local.');
+      return;
+    }
+    location.reload();
+  });
+  window.addEventListener('storage', event => {
+    if (event.storageArea === localStorage && event.key === KEY && event.newValue === null && d) location.reload();
+  });
+</script>
 </body></html>
+
