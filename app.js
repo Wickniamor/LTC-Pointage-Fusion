@@ -38,7 +38,7 @@ return {s,active,hist,all,expected,ok:ok.size,state,count,records,closed,out:rec
 function update(){if(!d)return;$('workspace').hidden=false;$('empty').hidden=true;$('source').textContent=d.source;
 $('choices').innerHTML=[...byCons.keys()].filter(Boolean).sort().map(x=>option(x,'')).join('');$('cons').value=selected;$('current').textContent='Consignation '+selected;
 const a=analyse(selected);$('state').textContent=a.state;$('stats').innerHTML=[['Lots associés',a.records.length],['Attendus',a.expected],['Conformes',a.ok],[a.closed?'Manquants':'Restants',a.expected-a.ok],['Non attendus',a.out],['En trop',a.count('extra')],['Anomalies de statut',a.count('bad')],['Doublons',a.count('dup')],['Inconnus',a.count('unknown')],['À vérifier',a.count('check')]].map(([t,n])=>'<div class="stat"><small>'+t+'</small><b>'+n+'</b></div>').join('');
-const pct=a.expected?Math.round(100*a.ok/a.expected):0;$('progress').value=pct;$('progressText').textContent=a.expected?a.ok+' / '+a.expected+' lots attendus pointés · '+pct+' %':'Aucun lot attendu';$('feedback').innerHTML=feedback+(a.closed?'<p>Clôturé le '+date(a.s.end)+'</p>':'');$('scanBox').hidden=!a.s||a.closed;$('start').hidden=!!a.s&&!a.closed;$('start').textContent=a.closed?'Rouvrir le pointage':'Démarrer le pointage';$('undo').disabled=!a.active.length||a.closed;$('closeSession').disabled=!a.s||a.closed;$('report').disabled=!a.s;$('exportScans').disabled=!a.active.length;$('reset').disabled=!a.s;$('sound').checked=d.sound;grid(a);renderMode(a);if(mode==='single')drawDesk(a);
+const pct=a.expected?Math.round(1000*a.ok/a.expected)/10:0;$('progress').value=pct;$('progressText').textContent=a.expected?a.ok+' / '+a.expected+' lots attendus pointés · '+(a.expected-a.ok)+' restants · '+pct.toLocaleString('fr-FR')+' %':'Aucun lot attendu';$('feedback').innerHTML=feedback+(a.closed?'<p>Clôturé le '+date(a.s.end)+'</p>':'');$('scanBox').hidden=!a.s||a.closed;$('start').hidden=!!a.s&&!a.closed;$('start').textContent=a.closed?'Rouvrir le pointage':'Démarrer le pointage';$('undo').disabled=!a.active.length||a.closed;$('closeSession').disabled=!a.s||a.closed;$('report').disabled=!a.s;$('exportScans').disabled=!a.active.length;$('reset').disabled=!a.s;$('sound').checked=d.sound;grid(a);renderMode(a);if(mode==='single')drawDesk(a);
 document.dispatchEvent(new CustomEvent('ltc:update',{detail:{selected,mode}}))}
 const manualSelection=new Set();
 let manualCandidates=new Set();
@@ -89,14 +89,62 @@ function readReference(token, direct=false){
 }
 function scanIds(text){return tokens(text).map(t=>readReference(t).id)}
 function operatorName(){return window.ltcOperatorName?.()||''}
-function scan(text,origin="scan"){const ids=tokens(text).map(t=>readReference(t,origin==="manuel"));if(!ids.length||!session()||session().end)return;for(const ref of ids)session().events.push({...ref,time:now(),origin,operator:operatorName()});const a=analyse(selected),batch=a.active.slice(-ids.length),e=batch.at(-1);feedback='<b>'+esc(e.id)+'</b> '+e.tags.map(badge).join(' ')+' '+esc([e.reason,e.cons&&'Consignation '+e.cons,e.receipt&&'Reçu '+e.receipt,e.sale&&'Vente '+e.sale,detail(e)].filter(Boolean).join(' · '));if(ids.length>1)feedback='<b>'+ids.length+' lectures · '+batch.filter(r=>r.tags.some(k=>k!=='ok')).length+' avec alerte.</b><br>'+feedback;if(origin==='manuel')feedback='<strong>Pointage manuel enregistré.</strong> '+feedback;beep(batch.some(r=>r.tags.some(k=>k!=='ok')));$('scan').value='';update();save();if(origin!=='manuel')focusScan()}
+function scanCard(id, labels, info, summary='') {
+  const alerts=labels.filter(t=>t!=='Conforme');
+  const title=alerts.length?alerts.join(' · '):'Pointage validé';
+  const tone=alerts.length?(alerts.every(t=>['Doublon','À vérifier'].includes(t))?'warn':'bad'):'ok';
+  return '<div class="scanCard '+tone+'"><strong>'+({ok:'✓ ',warn:'⚠ ',bad:'! '}[tone])+esc(title)+'</strong><b>Lot '+esc(id)+'</b><span>'+esc(info)+'</span>'+(summary?'<small>'+esc(summary)+'</small>':'')+'</div>';
+}
+function chooseFormat(r, from, to) {
+  return new Promise(resolve=>{
+    modal('Lot reconnu · format différent','<p>Lot <b>'+esc(r.id)+'</b> · Format enregistré <b>'+esc(from)+'</b> · Format de la séance <b>'+esc(to)+'</b></p><div class="formatDecisions">'+
+      ['Corriger en « '+to+' » et pointer','Garder « '+from+' » et pointer','Mettre en attente','Annuler cette lecture'].map((t,i)=>'<button data-decision="'+i+'">'+esc(t)+'</button>').join('')+'</div>');
+    const dialog=$('modal');
+    const cancel=()=>{if(!dialog.open)resolve(3)};
+    dialog.addEventListener('close',cancel,{once:true});
+    $('body').querySelectorAll('[data-decision]').forEach(b=>b.onclick=()=>{
+      dialog.removeEventListener('close',cancel);
+      dialog.close();
+      resolve(Number(b.dataset.decision));
+    });
+  });
+}
+async function scan(text,origin='scan'){
+  const refs=tokens(text).map(t=>readReference(t,origin==='manuel')), s=session();
+  if(!refs.length||!s||s.end)return;
+  const accepted=[];
+  let skipped=0;
+  for(const ref of refs){
+    const hits=byId.get(ref.id)||[], r=hits.length===1&&!ref.conflict?hits[0]:null;
+    if(activeFormat && r && r.cons===selected && lotFormat(r)!==activeFormat){
+      const from=lotFormat(r), to=activeFormat;
+      const choice=await chooseFormat(r,from,to);
+      if(choice>=2){
+        skipped++;
+        if(choice===2)s.notes[r.line]=[s.notes[r.line],'En attente · vu en '+to+' · format enregistré '+from].filter(Boolean).join(' · ');
+        feedback=scanCard(r.id,[choice===2?'En attente':'Lecture annulée'],'Présence non validée');
+        continue;
+      }
+      if(choice===0){d.formatOverrides??={};d.formatOverrides[r.line]=to}
+      ref.note=choice===0?'Format corrigé de '+from+' en '+to+' · étiquette à remplacer':'Format '+from+' conservé · vu pendant la séance '+to;
+    }
+    accepted.push(ref);
+    s.events.push({...ref,time:now(),origin,operator:operatorName()});
+  }
+  if(accepted.length){
+    const batch=analyse(selected).active.slice(-accepted.length), e=batch.at(-1), r=(byId.get(e.id)||[])[0];
+    const info=[e.reason,e.cons&&'Consignation '+e.cons,e.receipt&&'Reçu '+e.receipt,e.sale&&'Vente '+e.sale,r&&formatColumn>=0&&lotFormat(r),detail(e),e.note].filter(Boolean).join(' · ');
+    const summary=[origin==='manuel'&&'Pointage manuel enregistré', refs.length>1&&(accepted.length+' lecture(s) enregistrée(s) · '+batch.filter(x=>x.tags.some(k=>k!=='ok')).length+' avec alerte'),skipped&&skipped+' non validée(s)'].filter(Boolean).join(' · ');
+    feedback=scanCard(e.id,e.tags.map(k=>L[k]),info,summary);
+    beep(batch.some(r=>r.tags.some(k=>k!=='ok')));
+  }
+  $('scan').value='';update();save();if(origin!=='manuel')focusScan();
+}
 $('scanner').onsubmit=e=>{e.preventDefault();scan($('scan').value)};$('scan').onpaste=e=>{const t=e.clipboardData.getData('text');if(/[\s,;]/.test(t.trim())){e.preventDefault();scan(t)}};
 function replaceOK(){return !d||confirm('Remplacer le fichier et les sessions sur cet appareil ? Exportez une sauvegarde JSON si vous souhaitez les conserver.')}
 function activate(data){manualSelection.clear();d=data;d.mix??=[];d.batches??=[];d.lotSales??={};d.sales??=[...new Set(d.rows.map(r=>r.sale).filter(Boolean))];mode='single';mixLast='';priceDraft=null;index();configureDesk();selected=d.selected||[...byCons.keys()].find(Boolean);d.selected=selected;feedback='';page=0;$('filter').value='all';$('search').value='';$('message').textContent='';save();update()}
-function create(source,headers,raw,rows,hasSale,fmtCol){const rules={};for(const r of rows)rules[JSON.stringify([r.status,r.pay,r.ship,hasSale?(r.sale?'renseignée':'vide'):'colonne absente'])]=proposed(r);activate({version:1,source,headers,raw,rows,hasSale,fmtCol,rules,sales:[...new Set([...(d?.sales||[]),...rows.map(r=>r.sale).filter(Boolean)])],sessions:[],sound:false});showRules()}
+function create(source,headers,raw,rows,hasSale,fmtCol){const rules={};for(const r of rows)rules[JSON.stringify([r.status,r.pay,r.ship,hasSale?(r.sale?'renseignée':'vide'):'colonne absente'])]=proposed(r);activate({version:1,source,headers,raw,rows,hasSale,fmtCol,rules,sales:[...new Set([...(d?.sales||[]),...rows.map(r=>r.sale).filter(Boolean)])],sessions:[],sound:false});$('modal').close()}
 $('demo').onclick=()=>{if(!replaceOK())return;const raw=[['000123','R-017','150','Invendu','VO 246','',''],['000124','R-017','150','Invendu','','',''],['000125','R-018','150','Expédié','','Payé','Expédié'],['000200','R-026','230','Expédié','','Payé','Expédié'],['000201','R-027','230','En expertise','','','']];create('Démonstration · données fictives',[...Object.values(names),'Mise à prix','Format','N° catalogue'],raw.map((v,i)=>[...v,[100,80,60,40,120][i],['Lettre','Album','Lettre','Classeur','Feuillet'][i],String(4101+i)]),raw.map((v,i)=>({...Object.fromEntries(fields.map((k,j)=>[k,v[j]])),alt:String(4101+i),line:i+2})),true)};
-function showRules(){const profiles=new Map();for(const r of d.rows){const key=profile(r);profiles.set(key,(profiles.get(key)||0)+1)}const keys=[...profiles.keys()];modal('Règles de présence','<p>Choisissez le traitement de chaque combinaison. Les règles s’appliquent à toutes les consignations. Les références source invalides ou répétées restent à vérifier.</p><div class="scroll"><table><tr>'+['Statut','Paiement','Expédition','Vente','Lignes','Présence physique'].map(k=>'<th>'+k+'</th>').join('')+'</tr>'+keys.map((k,i)=>'<tr>'+JSON.parse(k).map(x=>'<td>'+esc(x||'—')+'</td>').join('')+'<td>'+profiles.get(k)+'</td><td><select id="rule'+i+'">'+[['expected','Attendu'],['out','Non attendu'],['check','À vérifier']].map(([v,t])=>option(v,d.rules[k],t)).join('')+'</select></td></tr>').join('')+'</table></div><button class="primary" id="applyRules">Valider les règles</button>');$('applyRules').onclick=()=>{const changed=keys.some((k,i)=>d.rules[k]!==$('rule'+i).value);if(changed&&d.sessions.some(s=>s.end)&&!confirm('Les règles modifiées vont rouvrir les contrôles clôturés pour permettre leur révision. Continuer ?'))return;if(changed)d.sessions.forEach(s=>s.end='');keys.forEach((k,i)=>d.rules[k]=$('rule'+i).value);$('modal').close();feedback='';save();update()}}
-$('rules').onclick=showRules;
 function diagnostics(r){return [issue(r),proposed(r)==='check'&&(['invendu','invendue'].includes(norm(r.status))&&(norm(r.ship)==='oui'||['expedie','livre'].includes(norm(r.ship))||['paye','oui'].includes(norm(r.pay)))||norm(r.status)==='expedie'&&['non','non expedie'].includes(norm(r.ship)))?'Informations de statut contradictoires':''].filter(Boolean).join(' · ')}
 $('issues').onclick=()=>{const issues=d.rows.filter(diagnostics);modal('Contrôle du fichier','<p>'+issues.length+' ligne(s) à examiner sur '+d.rows.length+'.</p><div class="scroll"><table><tr><th>Ligne</th><th>Lot</th><th>Consignation</th><th>Observation</th></tr>'+issues.map(r=>'<tr>'+[r.line,r.id,r.cons,diagnostics(r)].map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</table></div>')};
 $('importBtn').onclick=()=>$('file').click();$('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{$('message').textContent='Lecture du classeur…';book=XLSX.read(await f.arrayBuffer(),{type:'array',cellText:true});bookName=f.name;loadSheet(0);$('message').textContent=''}catch(err){$('message').textContent='Import impossible : '+err.message}};
@@ -172,10 +220,10 @@ if(seen.has(id)||s?.events.some(e=>!e.removed&&e.id===id))tags.push('Doublon');s
 if(dest&&valid(id)&&!s?.end){let target=s;if(!target){target={c:dest,events:[],notes:{},start:t,end:''};d.sessions.push(target)}target.events.push({id,read,time:t,origin:'tri',operator})}
 if(!tags.length)tags.push('Conforme');
 return {id,read,operator,dest,t,tags,info:rows.map(x=>[x.cons&&'Cons. '+x.cons,x.receipt&&'Reçu '+x.receipt,detail(x),x.sale].filter(Boolean).join(' · ')).join(' / ')}}
-function route(text){const ids=tokens(text).map(t=>readReference(t));if(!ids.length)return;const seen=new Set(d.mix.map(e=>e.id));const entries=ids.map(id=>mixResult(id,seen));for(const e of entries)d.mix.push(e);const e=entries.at(-1);mixLast=(entries.length>1?entries.length+' lectures · dernière lecture : ':'')+e.id+' → '+(e.dest?'Consignation '+e.dest:'À isoler')+' · '+e.tags.join(' · ')+(e.info?' · '+e.info:'');$('mixFilter').value='';$('mixInput').value='';beep(entries.some(e=>e.tags[0]!=='Conforme'));save();update();$('mixInput').focus()}
+function route(text){const ids=tokens(text).map(t=>readReference(t));if(!ids.length)return;const seen=new Set(d.mix.map(e=>e.id));const entries=ids.map(id=>mixResult(id,seen));for(const e of entries)d.mix.push(e);const e=entries.at(-1);mixLast=scanCard(e.id,e.tags,[e.dest?'À ranger · consignation '+e.dest:'À isoler',e.info].filter(Boolean).join(' · '),entries.length>1?entries.length+' lectures · '+entries.filter(x=>x.tags.some(t=>t!=='Conforme')).length+' avec alerte':'');$('mixFilter').value='';$('mixInput').value='';beep(entries.some(e=>e.tags[0]!=='Conforme'));save();update();$('mixInput').focus()}
 $('mixForm').onsubmit=e=>{e.preventDefault();route($('mixInput').value)};$('mixInput').onpaste=e=>{const t=e.clipboardData.getData('text');if(/[\s,;]/.test(t.trim())){e.preventDefault();route(t)}};
 const mixHeaders=['Consignation de destination','Numéro de lot','Résultat au scan','Informations source','Horodatage'],mixRow=e=>[e.dest||'À isoler',e.id,e.tags.join(' · '),e.info,date(e.t)];
-function renderMix(){const counts=new Map();for(const e of d.mix){const k=e.dest||'';counts.set(k,(counts.get(k)||0)+1)}const f=$('mixFilter').value;$('mixFilter').innerHTML=option('',f,'Toutes les consignations')+[...counts.keys()].sort().map(k=>option('g'+k,f,(k?'Consignation '+k:'À isoler')+' ('+counts.get(k)+')')).join('');const list=d.mix.filter(e=>!f||e.dest===f.slice(1)).slice().reverse();$('mixCount').textContent=list.length+' lecture(s) · historique du tri, résultats au moment du scan';$('mixFeedback').textContent=mixLast||'En attente d’un scan.';$('mixGrid').innerHTML=table(mixHeaders,list.slice(0,mixLimit).map(mixRow));$('mixMore').hidden=list.length<=mixLimit;$('mixExport').disabled=!d.mix.length}
+function renderMix(){const counts=new Map();for(const e of d.mix){const k=e.dest||'';counts.set(k,(counts.get(k)||0)+1)}const f=$('mixFilter').value;$('mixFilter').innerHTML=option('',f,'Toutes les consignations')+[...counts.keys()].sort().map(k=>option('g'+k,f,(k?'Consignation '+k:'À isoler')+' ('+counts.get(k)+')')).join('');const list=d.mix.filter(e=>!f||e.dest===f.slice(1)).slice().reverse();$('mixCount').textContent=list.length+' lecture(s) · historique du tri, résultats au moment du scan';$('mixFeedback').innerHTML=mixLast||'En attente d’un scan.';$('mixGrid').innerHTML=table(mixHeaders,list.slice(0,mixLimit).map(mixRow));$('mixMore').hidden=list.length<=mixLimit;$('mixExport').disabled=!d.mix.length}
 $('mixMore').onclick=()=>{mixLimit+=100;renderMix()};$('mixFilter').onchange=()=>{mixLimit=100;renderMix()};
 function workbookDownload(name,sheet,rows){const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),sheet);XLSX.writeFile(wb,name)}
 $('mixExport').onclick=()=>workbookDownload('Tri-par-consignation.xlsx','Tri par consignation',[mixHeaders,...d.mix.slice().sort((a,b)=>a.dest.localeCompare(b.dest,'fr',{numeric:true})).map(mixRow)]);
@@ -252,7 +300,7 @@ function configureDesk() {
   firstRawLine = d.rows[0].line - d.raw.findIndex(row => Array.isArray(row) && row.some(x => String(x ?? '').trim()));
 }
 function lotFormat(r) {
-  return String(d.raw[r.line-firstRawLine]?.[formatColumn] ?? '').trim() || uncategorized;
+  return d.formatOverrides?.[r.line] || String(d.raw[r.line-firstRawLine]?.[formatColumn] ?? '').trim() || uncategorized;
 }
 function lotLink(id,label=id) {
   return '<button type="button" data-trace="'+esc(id)+'">'+esc(label)+'</button>';
@@ -293,4 +341,5 @@ $('lookupForm').onsubmit=e=>{e.preventDefault();openTrace($('lookup').value)};
 $('desk').onclick=e=>{const b=e.target.closest('[data-trace]');if(b)openTrace(b.dataset.trace)};
 
 try{const stored=localStorage.getItem(KEY);if(stored)activate(validate(JSON.parse(stored)))}catch{$('message').textContent='Reprise locale indisponible. Vous pouvez restaurer une sauvegarde JSON.'}
+
 

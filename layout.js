@@ -48,6 +48,13 @@
       button.dataset.lotFormat = opt.value;
       button.setAttribute('aria-pressed', String(opt.value === picker.value));
       button.textContent = opt.value ? opt.textContent + ' · ' + (counts.get(opt.value) || [0, 0]).join('/') : 'Tous les formats';
+      if(opt.value){
+        const [done,total]=counts.get(opt.value)||[0,0];
+        const gauge=document.createElement('progress');
+        gauge.max=total||1;gauge.value=done;gauge.setAttribute('aria-label','Progression '+opt.value);
+        const detail=document.createElement('small');detail.textContent=(total-done)+' restant(s) · '+(total?Math.round(done*1000/total)/10:0).toLocaleString('fr-FR')+' %';
+        button.append(gauge,detail);
+      }
       fragment.append(button);
     }
     tiles.replaceChildren(fragment);
@@ -78,3 +85,4 @@
   new MutationObserver(syncGate).observe(document.getElementById('empty'), {attributes:true, attributeFilter:['hidden']});
   refreshLayout();
 })();
+
